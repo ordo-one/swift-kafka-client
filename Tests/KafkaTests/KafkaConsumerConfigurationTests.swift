@@ -32,9 +32,9 @@ import Testing
             consumptionStrategy: .partitions(groupID: nil, partitions: []),
             bootstrapBrokerAddresses: []
         )
-        configuration.maximumQueuedMessageKilobytes = 2048
-        configuration.maximumFetchBytes = 4_194_304
-        configuration.maximumPartitionFetchBytes = 524_288
+        configuration.queuedMaxMessagesKbytes = 2048
+        configuration.fetchMaxBytes = 4_194_304
+        configuration.maxPartitionFetchBytes = 524_288
         let dictionary = configuration.dictionary
         #expect(dictionary["queued.max.messages.kbytes"] == "2048")
         #expect(dictionary["fetch.max.bytes"] == "4194304")
@@ -48,7 +48,7 @@ import Testing
             consumptionStrategy: .partitions(groupID: nil, partitions: []),
             bootstrapBrokerAddresses: []
         )
-        configuration.maximumFetchBytes = configuration.message.maximumBytes - 1
+        configuration.fetchMaxBytes = configuration.message.maximumBytes - 1
         #expect(throws: KafkaError.self) {
             _ = try KafkaConsumer(configuration: configuration, logger: .kafkaTest)
         }
