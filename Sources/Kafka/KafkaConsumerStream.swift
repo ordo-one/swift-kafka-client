@@ -367,15 +367,16 @@ public final class KafkaConsumerStream: @unchecked Sendable {
     /// Assign the full partition set to consume (eager assignors).
     ///
     /// Drops the records that were fetched for the previous assignment but not yet delivered, so
-    /// ``nextEvent()`` delivers only records of the new one, from the offsets given.
+    /// ``nextEvent()`` delivers only records of the new one, from the offsets given. A call that
+    /// throws keeps them, as the previous assignment may still be in force: close the stream for a
+    /// clean slate.
     ///
     /// - Important: Must not overlap a ``nextEvent()`` call — call it from the task that drives the
     ///   event loop, between two calls.
     public func assign(_ topics: KafkaTopicList) async throws {
         try ensureNotClosed()
-        // Even if the assign fails: librdkafka clears the old assignment before it adds the new one.
-        defer { discardPendingRecords() }
         try await client.assign(topicPartitionList: topics.list)
+        discardPendingRecords()
     }
 
     /// Clear the current assignment (eager `.revoke`, or to sync state on error).
@@ -385,8 +386,8 @@ public final class KafkaConsumerStream: @unchecked Sendable {
     /// - Important: Must not overlap a ``nextEvent()`` call, as ``assign(_:)``.
     public func unassignAll() async throws {
         try ensureNotClosed()
-        defer { discardPendingRecords() }
         try await client.assign(topicPartitionList: nil)
+        discardPendingRecords()
     }
 
     /// Incrementally add partitions to the current assignment (cooperative assignors).
