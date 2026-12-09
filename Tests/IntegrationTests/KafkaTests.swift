@@ -478,6 +478,55 @@ final class KafkaTests: XCTestCase {
         try await stream.close()
     }
 
+    /// Assigning a partition again at another offset must drop the records already polled from the
+    /// old position: the next record delivered is the one at the new offset.
+    func testConsumerStreamReassignDropsPolledRecords() async throws {
+        let messages = Self.createTestMessages(topic: self.uniqueTestTopic, count: 1000)
+        let (producer, events) = try KafkaProducer.makeProducerWithEvents(configuration: self.producerConfig, logger: .kafkaTest)
+
+        var config = KafkaConsumerConfiguration(
+            consumptionStrategy: .partitions(partitions: [
+                .init(partition: .init(rawValue: 0), topic: self.uniqueTestTopic, offset: .beginning),
+            ]),
+            bootstrapBrokerAddresses: [self.bootstrapBrokerAddress]
+        )
+        config.broker.addressFamily = .v4
+        config.pollInterval = .milliseconds(10)
+
+        let serviceGroupConfiguration = ServiceGroupConfiguration(services: [producer], logger: .kafkaTest)
+        let serviceGroup = ServiceGroup(configuration: serviceGroupConfiguration)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                try await serviceGroup.run()
+            }
+
+            try await Self.sendAndAcknowledgeMessages(producer: producer, events: events, messages: messages)
+
+            let stream = try await KafkaConsumerStream(configuration: config, logger: .kafkaTest)
+            // Let the consumer fetch ahead, so that the first poll buffers far more records than it
+            // delivers.
+            try await Task.sleep(for: .seconds(1))
+
+            var first = try await Self.consume(from: stream, count: 1)
+            XCTAssertEqual(first.first?.offset, KafkaOffset(rawValue: 0))
+            first.removeAll()
+
+            let reassignment = KafkaTopicList()
+            reassignment.append(topic: .init(self.uniqueTestTopic, .init(rawValue: 0), .init(rawValue: 500)))
+            try await stream.assign(reassignment)
+
+            var next = try await Self.consume(from: stream, count: 1)
+            XCTAssertEqual(next.first?.offset, KafkaOffset(rawValue: 500), "a record polled before the reassignment was delivered")
+            // Release the messages before `stream`: a fetch event outliving the client deadlocks
+            // `rd_kafka_destroy`.
+            next.removeAll()
+
+            try await stream.close()
+            await serviceGroup.triggerGracefulShutdown()
+        }
+    }
+
     /// Consume exactly `count` records from a stream whose partitions are assigned up front.
     private static func consume(
         from stream: KafkaConsumerStream,
