@@ -238,6 +238,26 @@ public struct KafkaConsumerConfiguration {
         }
     }
 
+    /// How many kilobytes, of 1000 bytes, of fetched messages librdkafka aims to keep queued in the consumer ahead
+    /// of the application (`queued.max.messages.kbytes`). It counts message payloads after decompression, not keys
+    /// or per-message overhead, and the queue can exceed it by up to `fetchMaxBytes` from each broker. When the
+    /// queue is full, librdkafka waits `fetchQueueBackoff` before it fetches again.
+    /// When `fetchMaxBytes` is not set, librdkafka lowers `fetch.max.bytes` to this many kibibytes, but not below
+    /// `message.maximumBytes`.
+    /// Default: `nil`, librdkafka's default of `65536`
+    public var queuedMaxMessagesKbytes: Int? = nil
+
+    /// How many bytes a broker aims to return for one fetch request (`fetch.max.bytes`). A broker still returns
+    /// a first message batch larger than this, so that the consumer can make progress.
+    /// It must be at least `message.maximumBytes`, and at most `maximumReceiveMessageBytes` - 512.
+    /// Default: `nil`, librdkafka's default of `52_428_800`, lowered to `queuedMaxMessagesKbytes` × 1024 bytes
+    public var fetchMaxBytes: Int? = nil
+
+    /// How many bytes a fetch request asks for from one partition at first (`max.partition.fetch.bytes`).
+    /// librdkafka raises it when a message batch does not fit.
+    /// Default: `nil`, librdkafka's default of `1_048_576`
+    public var maxPartitionFetchBytes: Int? = nil
+
     /// Topic metadata options.
     public var topicMetadata: KafkaConfiguration.TopicMetadataOptions = .init()
 
@@ -324,6 +344,15 @@ extension KafkaConsumerConfiguration {
         resultDict["metadata.max.age.ms"] = String(maximumMetadataAge.inMilliseconds)
         resultDict["fetch.wait.max.ms"] = String(maximumFetchWaitTime.inMilliseconds)
         resultDict["fetch.queue.backoff.ms"] = String(fetchQueueBackoff.inMilliseconds)
+        if let queuedMaxMessagesKbytes {
+            resultDict["queued.max.messages.kbytes"] = String(queuedMaxMessagesKbytes)
+        }
+        if let fetchMaxBytes {
+            resultDict["fetch.max.bytes"] = String(fetchMaxBytes)
+        }
+        if let maxPartitionFetchBytes {
+            resultDict["max.partition.fetch.bytes"] = String(maxPartitionFetchBytes)
+        }
         resultDict["topic.metadata.refresh.interval.ms"] = String(topicMetadata.refreshInterval.rawValue)
         resultDict["topic.metadata.refresh.fast.interval.ms"] = String(topicMetadata.refreshFastInterval.inMilliseconds)
         resultDict["topic.metadata.refresh.sparse"] = String(topicMetadata.isSparseRefreshingEnabled)
