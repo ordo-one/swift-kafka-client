@@ -250,7 +250,7 @@ public struct KafkaConsumerConfiguration {
     /// How many bytes a broker aims to return for one fetch request (`fetch.max.bytes`). A broker still returns
     /// a first message batch larger than this, so that the consumer can make progress.
     /// It must be at least `message.maximumBytes`, and at most `maximumReceiveMessageBytes` - 512.
-    /// Default: `nil`, librdkafka's default of `52_428_800`, lowered to `maximumQueuedMessageKilobytes`
+    /// Default: `nil`, librdkafka's default of `52_428_800`, lowered to `maximumQueuedMessageKilobytes` × 1024 bytes
     public var maximumFetchBytes: Int? = nil
 
     /// How many bytes a fetch request asks for from one partition at first (`max.partition.fetch.bytes`).
