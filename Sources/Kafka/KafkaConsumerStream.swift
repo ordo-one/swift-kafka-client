@@ -66,7 +66,8 @@ public final class KafkaConsumerStream: @unchecked Sendable {
     private let executor: DispatchQueueTaskExecutor
     private let logger: Logger
 
-    // Poll state: only ever touched by `nextEvent()` and `close()`, which are single-consumer.
+    // Poll state: only ever touched by `nextEvent()`, `close()`, `assign(_:)` and `unassignAll()`,
+    // which are single-consumer.
     // This is why the `Sendable` conformance is `@unchecked` — no lock guards these, the
     // contract does.
     private var events = [RDKafkaClient.KafkaEvent]()
@@ -326,6 +327,24 @@ public final class KafkaConsumerStream: @unchecked Sendable {
         idx = 0
     }
 
+    /// Release the records ``nextEvent()`` polled but has not delivered yet, keeping its other events.
+    ///
+    /// A new assignment makes `librdkafka` drop the fetched records and partition ends it still holds for
+    /// the old one; this drops those that were already polled out of it, which would otherwise be delivered
+    /// ahead of the new assignment's.
+    private func discardPendingRecords() {
+        events[idx...].removeAll { event in
+            switch event {
+            case .fetch, .partitionEOF: true
+            case .deliveryReport, .statistics, .rebalance, .error: false
+            }
+        }
+        if idx == events.count {
+            events.removeAll(keepingCapacity: true)
+            idx = 0
+        }
+    }
+
     /// Guards the methods that reach into `librdkafka` on the caller's behalf.
     private func ensureNotClosed() throws {
         guard !isClosed else {
@@ -346,14 +365,27 @@ public final class KafkaConsumerStream: @unchecked Sendable {
     // (`cooperative-sticky`) use ``incrementalAssign(_:)`` / ``incrementalUnassign(_:)``.
 
     /// Assign the full partition set to consume (eager assignors).
+    ///
+    /// Drops the records that were fetched for the previous assignment but not yet delivered, so
+    /// ``nextEvent()`` delivers only records of the new one, from the offsets given.
+    ///
+    /// - Important: Must not overlap a ``nextEvent()`` call — call it from the task that drives the
+    ///   event loop, between two calls.
     public func assign(_ topics: KafkaTopicList) async throws {
         try ensureNotClosed()
+        // Even if the assign fails: librdkafka clears the old assignment before it adds the new one.
+        defer { discardPendingRecords() }
         try await client.assign(topicPartitionList: topics.list)
     }
 
     /// Clear the current assignment (eager `.revoke`, or to sync state on error).
+    ///
+    /// Drops the records that were fetched but not yet delivered, as ``assign(_:)`` does.
+    ///
+    /// - Important: Must not overlap a ``nextEvent()`` call, as ``assign(_:)``.
     public func unassignAll() async throws {
         try ensureNotClosed()
+        defer { discardPendingRecords() }
         try await client.assign(topicPartitionList: nil)
     }
 
