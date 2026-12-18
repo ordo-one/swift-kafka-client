@@ -105,6 +105,7 @@ final class KafkaProducerTests: XCTestCase {
 
             let receivedDeliveryReport = receivedDeliveryReports.first!
             XCTAssertEqual(messageID, receivedDeliveryReport.id)
+            XCTAssertEqual(receivedDeliveryReport.persistence, .persisted)
 
             guard case .acknowledged(let receivedMessage) = receivedDeliveryReport.status else {
                 XCTFail()
@@ -116,6 +117,44 @@ final class KafkaProducerTests: XCTestCase {
             XCTAssertEqual(ByteBuffer(string: message.value!), receivedMessage.value)
 
             // Shutdown the serviceGroup
+            await serviceGroup.triggerGracefulShutdown()
+        }
+    }
+
+    func testDeliveryReportOfUnsentMessageIsNotPersisted() async throws {
+        var config = KafkaProducerConfiguration(
+            bootstrapBrokerAddresses: [KafkaConfiguration.BrokerAddress(host: "127.0.0.1", port: 1)]
+        )
+        config.broker.addressFamily = .v4
+        config.topicConfiguration.messageTimeout = .timeout(.milliseconds(100))
+        let (producer, events) = try KafkaProducer.makeProducerWithEvents(configuration: config, logger: .kafkaTest)
+
+        let serviceGroupConfiguration = ServiceGroupConfiguration(services: [producer], logger: .kafkaTest)
+        let serviceGroup = ServiceGroup(configuration: serviceGroupConfiguration)
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                try await serviceGroup.run()
+            }
+
+            let messageID = try producer.send(KafkaProducerMessage(topic: "test-topic", key: "key", value: "Hello, World!"))
+
+            var receivedDeliveryReport: KafkaDeliveryReport?
+            for await event in events {
+                if case .deliveryReports(let deliveryReports) = event, let deliveryReport = deliveryReports.first {
+                    receivedDeliveryReport = deliveryReport
+                    break
+                }
+            }
+
+            let deliveryReport = try XCTUnwrap(receivedDeliveryReport)
+            XCTAssertEqual(messageID, deliveryReport.id)
+            XCTAssertEqual(deliveryReport.persistence, .notPersisted)
+            guard case .failure = deliveryReport.status else {
+                XCTFail("deliveryReport.status = \(deliveryReport.status), expected .failure")
+                return
+            }
+
             await serviceGroup.triggerGracefulShutdown()
         }
     }
