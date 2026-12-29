@@ -1511,6 +1511,47 @@ final class KafkaTests: XCTestCase {
         }
     }
     
+    func testTopicIDsChangeOnlyWhenTopicIsRecreated() async throws {
+        var consumerConfig = KafkaConsumerConfiguration(
+            consumptionStrategy: .group(id: UUID().uuidString, topics: [self.uniqueTestTopic]),
+            bootstrapBrokerAddresses: [self.bootstrapBrokerAddress]
+        )
+        consumerConfig.broker.addressFamily = .v4
+        let consumer = try KafkaConsumer(configuration: consumerConfig, logger: .kafkaTest)
+        let topics: [String] = [self.uniqueTestTopic, self.uniqueTestTopic2]
+
+        let created = try await consumer.topicIDs(for: topics)
+        XCTAssertEqual(Set(created.keys), Set(topics))
+        XCTAssertNotEqual(created[topics[0]], created[topics[1]])
+        let unchanged = try await consumer.topicIDs(for: topics)
+        XCTAssertEqual(unchanged, created)
+
+        let client = try consumer.client()
+        try client._deleteTopic(topics[0], timeout: 10 * 1000)
+        // Brokers may apply a deletion or creation to their metadata only after acknowledging it.
+        let unknownTopic = KafkaError.RDKafkaCode(rawValue: RD_KAFKA_RESP_ERR_UNKNOWN_TOPIC_OR_PART.rawValue)
+        var deletedError: KafkaError.RDKafkaCode?
+        for _ in 0..<50 where deletedError != unknownTopic {
+            do {
+                _ = try await consumer.topicIDs(for: topics)
+            } catch let error as KafkaError {
+                deletedError = error.rdKafkaCode
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(deletedError, unknownTopic)
+
+        try client._createTopic(topicName: topics[0], partitions: 1, timeout: 10 * 1000)
+        var recreated: [String: String]?
+        for _ in 0..<50 where recreated == nil {
+            recreated = try? await consumer.topicIDs(for: topics)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let recreatedIDs = try XCTUnwrap(recreated)
+        XCTAssertNotEqual(recreatedIDs[topics[0]], created[topics[0]])
+        XCTAssertEqual(recreatedIDs[topics[1]], created[topics[1]])
+    }
+
     func testPartitionEof() async throws {
         let (producer, events) = try KafkaProducer.makeProducerWithEvents(configuration: self.producerConfig, logger: .kafkaTest)
         
