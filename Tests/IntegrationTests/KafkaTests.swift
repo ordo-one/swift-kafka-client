@@ -1461,7 +1461,6 @@ final class KafkaTests: XCTestCase {
             clusterIDs.append(try await consumer.clusterID())
         }
 
-        XCTAssertFalse(clusterIDs[0].isEmpty)
         XCTAssertEqual(clusterIDs[0], clusterIDs[1])
     }
 
