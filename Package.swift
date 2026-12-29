@@ -66,7 +66,7 @@ let package = Package(
                 .product(name: "lz4", package: "package-lz4"),
             ],
             exclude: rdkafkaExclude,
-            sources: ["./librdkafka/src/"],
+            sources: ["./librdkafka/src/", "./custom/src/"],
             publicHeadersPath: "./include",
             cSettings: [
                 // dummy folder, because config.h is included as "../config.h" in librdkafka
