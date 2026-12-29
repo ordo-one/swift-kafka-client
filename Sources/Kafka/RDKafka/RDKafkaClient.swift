@@ -935,8 +935,7 @@ public final class RDKafkaClient: Sendable {
     }
 
     func clusterID(timeout: Duration) async throws -> String {
-        let queue = DispatchQueue(label: "com.swift-server.swift-kafka.cluster-id")
-        return try await performBlockingCall(queue: queue) {
+        try await performBlockingCall(queue: self.gcdQueue) {
             guard let pointer = rd_kafka_clusterid(self.kafkaHandle, timeout.totalMillisecondsOrMinusOne) else {
                 throw KafkaError.rdKafkaError(errorMessage: "No cluster ID: no broker answered in time or it reports none")
             }
