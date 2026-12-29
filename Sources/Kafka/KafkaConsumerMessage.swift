@@ -166,14 +166,15 @@ public struct KafkaConsumerMessage {
 
         guard rdKafkaMessage.err == RD_KAFKA_RESP_ERR_NO_ERROR || rdKafkaMessage.err == RD_KAFKA_RESP_ERR__PARTITION_EOF else {
             defer { rd_kafka_message_destroy(messagePointer) }
+            let isFatal = rdKafkaMessage.err == RD_KAFKA_RESP_ERR__FATAL
             if let valuePointer = rdKafkaMessage.payload {
                 let valueBufferPointer = UnsafeRawBufferPointer(start: valuePointer, count: rdKafkaMessage.len)
                 var errorStringBuffer = ByteBuffer(bytes: valueBufferPointer)
                 if let errorString = errorStringBuffer.readString(length: errorStringBuffer.readableBytes) {
-                    throw KafkaError.messageConsumption(reason: errorString)
+                    throw KafkaError.messageConsumption(reason: errorString, isFatal: isFatal)
                 }
             }
-            throw KafkaError.rdKafkaError(wrapping: rdKafkaMessage.err)
+            throw KafkaError.rdKafkaError(wrapping: rdKafkaMessage.err, isFatal: isFatal)
         }
 
         self.storage = Storage(messagePointer: messagePointer)

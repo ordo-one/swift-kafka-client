@@ -13,6 +13,7 @@
 //===----------------------------------------------------------------------===//
 
 @testable import CoreMetrics // for MetricsSystem.bootstrapInternal
+import Crdkafka
 import struct Foundation.UUID
 @testable import Kafka
 import Logging
@@ -151,6 +152,68 @@ final class KafkaConsumerTests: XCTestCase {
             // librdkafka reports a broker that never became usable as a transport failure, not as a timeout.
             XCTAssertEqual(error.rdKafkaCode, .transport)
         }
+    }
+
+    /// librdkafka raises fatal errors only for static members.
+    private static func staticMemberConfiguration() -> KafkaConsumerConfiguration {
+        var config = KafkaConsumerConfiguration(
+            consumptionStrategy: .group(id: UUID().uuidString, topics: ["this-topic-does-not-exist"]),
+            bootstrapBrokerAddresses: [.init(host: "127.0.0.1", port: 1)] // nothing listens there
+        )
+        config.groupInstanceId = UUID().uuidString
+        return config
+    }
+
+    func testConsumerStreamMarksFatalErrors() async throws {
+        let stream = try await KafkaConsumerStream(configuration: Self.staticMemberConfiguration(), logger: .kafkaTest)
+
+        let unreachable = await Self.nextError(from: stream) { _ in true }
+        XCTAssertEqual(unreachable?.isFatal, false)
+
+        try await stream.withKafkaHandlePointer { handle in
+            _ = rd_kafka_test_fatal_error(handle, RD_KAFKA_RESP_ERR_FENCED_INSTANCE_ID, "test")
+        }
+        let fenced = await Self.nextError(from: stream) { $0.rdKafkaCode?.rawValue == RD_KAFKA_RESP_ERR_FENCED_INSTANCE_ID.rawValue }
+        XCTAssertEqual(fenced?.isFatal, true)
+
+        do {
+            try await stream.close()
+            XCTFail("Closing a consumer after a fatal error should throw")
+        } catch let error as KafkaError {
+            XCTAssertTrue(error.isFatal)
+        }
+    }
+
+    private static func nextError(
+        from stream: KafkaConsumerStream,
+        where matches: (KafkaError) -> Bool
+    ) async -> KafkaError? {
+        while let event = await stream.nextEvent() {
+            if case .error(let error) = event, matches(error) {
+                return error
+            }
+        }
+        return nil
+    }
+
+    /// The messages of a `KafkaConsumer` are the only place it reports a fatal error; its events never carry one.
+    func testConsumerMessagesMarkFatalErrors() async throws {
+        let consumer = try KafkaConsumer(configuration: Self.staticMemberConfiguration(), logger: .kafkaTest)
+        let runTask = Task { try await consumer.run() }
+        let messagesTask = Task { for try await _ in consumer.messages {} }
+
+        try await consumer.withKafkaHandlePointer { handle in
+            _ = rd_kafka_test_fatal_error(handle, RD_KAFKA_RESP_ERR_FENCED_INSTANCE_ID, "test")
+        }
+        do {
+            try await messagesTask.value
+            XCTFail("Reading after a fatal error should throw")
+        } catch let error as KafkaError {
+            XCTAssertTrue(error.isFatal)
+        }
+
+        consumer.triggerGracefulShutdown()
+        _ = await runTask.result
     }
 
     func testConsumerMessagesReadCancelledBeforeRun() async throws {
