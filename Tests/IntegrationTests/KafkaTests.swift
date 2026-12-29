@@ -1526,6 +1526,44 @@ final class KafkaTests: XCTestCase {
         }
     }
     
+    func testTopicIDsChangeOnlyWhenTopicIsRecreated() async throws {
+        var consumerConfig = KafkaConsumerConfiguration(
+            consumptionStrategy: .group(id: UUID().uuidString, topics: [self.uniqueTestTopic]),
+            bootstrapBrokerAddresses: [self.bootstrapBrokerAddress]
+        )
+        consumerConfig.broker.addressFamily = .v4
+        let consumer = try KafkaConsumer(configuration: consumerConfig, logger: .kafkaTest)
+        let topics: [String] = [self.uniqueTestTopic, self.uniqueTestTopic2]
+
+        let created = try await consumer.topicIDs(for: topics)
+        XCTAssertEqual(Set(created.keys), Set(topics))
+        XCTAssertNotEqual(created[topics[0]], created[topics[1]])
+        let unchanged = try await consumer.topicIDs(for: topics)
+        XCTAssertEqual(unchanged, created)
+
+        let client = try consumer.client()
+        try client._deleteTopic(topics[0], timeout: 10 * 1000)
+        // Brokers may apply a deletion or creation to their metadata only after acknowledging it.
+        let unknownTopic = KafkaError.RDKafkaCode(rawValue: RD_KAFKA_RESP_ERR_UNKNOWN_TOPIC_OR_PART.rawValue)
+        try await Self.waitUntil {
+            do {
+                _ = try await consumer.topicIDs(for: topics)
+                return false
+            } catch let error as KafkaError {
+                return error.rdKafkaCode == unknownTopic
+            }
+        }
+
+        try client._createTopic(topicName: topics[0], partitions: 1, timeout: 10 * 1000)
+        var recreated = [String: String]()
+        try await Self.waitUntil {
+            recreated = (try? await consumer.topicIDs(for: topics)) ?? [:]
+            return !recreated.isEmpty
+        }
+        XCTAssertNotEqual(recreated[topics[0]], created[topics[0]])
+        XCTAssertEqual(recreated[topics[1]], created[topics[1]])
+    }
+
     func testPartitionEof() async throws {
         let (producer, events) = try KafkaProducer.makeProducerWithEvents(configuration: self.producerConfig, logger: .kafkaTest)
         
@@ -1966,6 +2004,14 @@ final class KafkaTests: XCTestCase {
         return try client._createUniqueTopic(partitions: partitions, timeout: 10 * 1000)
     }
     
+    private static func waitUntil(_ condition: () async throws -> Bool) async throws {
+        for _ in 0..<50 {
+            if try await condition() { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("Condition not met in time")
+    }
+
     private static func createTestMessages(
         topic: String,
         headers: [KafkaHeader] = [],
