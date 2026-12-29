@@ -934,6 +934,22 @@ public final class RDKafkaClient: Sendable {
         }
     }
 
+    func clusterID(timeout: Duration) async throws -> String {
+        let queue = DispatchQueue(label: "com.swift-server.swift-kafka.cluster-id")
+        return try await performBlockingCall(queue: queue) {
+            guard let pointer = rd_kafka_clusterid(self.kafkaHandle, timeout.totalMillisecondsOrMinusOne) else {
+                throw KafkaError.rdKafkaError(errorMessage: "No cluster ID: no broker answered in time or it reports none")
+            }
+            defer { rd_kafka_mem_free(self.kafkaHandle, pointer) }
+
+            let clusterID = String(cString: pointer)
+            guard !clusterID.isEmpty else {
+                throw KafkaError.rdKafkaError(errorMessage: "The broker reported an empty cluster ID")
+            }
+            return clusterID
+        }
+    }
+
     func initTransactions(timeout: Duration) async throws {
         let result = await performBlockingCall(queue: gcdQueue) {
             rd_kafka_init_transactions(self.kafkaHandle, timeout.totalMilliseconds)

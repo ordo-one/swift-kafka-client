@@ -507,6 +507,15 @@ public final class KafkaConsumer: Sendable, Service {
         try await client().metadata(timeout: timeout)
     }
 
+    /// Returns the non-empty ID of the cluster, cached once a broker has reported it.
+    ///
+    /// - Important: Use a new consumer to detect a replaced cluster: this one may still return the old ID.
+    /// - Parameter timeout: How long to wait for a broker to answer; the wait cannot be cancelled.
+    /// - Throws: A ``KafkaError`` if no broker answers in time or the cluster reports no ID.
+    public func clusterID(timeout: Duration = .milliseconds(5000)) async throws -> String {
+        try await client().clusterID(timeout: timeout)
+    }
+
     /// Start the ``KafkaConsumer``.
     ///
     /// - Important: This method **must** be called and will run until either the calling task is cancelled or gracefully shut down.

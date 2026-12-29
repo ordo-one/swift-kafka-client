@@ -1449,6 +1449,22 @@ final class KafkaTests: XCTestCase {
         }
     }
 
+    func testClusterIDIsTheSameForSeparateConsumers() async throws {
+        var clusterIDs = [String]()
+        for _ in 0..<2 {
+            var consumerConfig = KafkaConsumerConfiguration(
+                consumptionStrategy: .group(id: UUID().uuidString, topics: [self.uniqueTestTopic]),
+                bootstrapBrokerAddresses: [self.bootstrapBrokerAddress]
+            )
+            consumerConfig.broker.addressFamily = .v4
+            let consumer = try KafkaConsumer(configuration: consumerConfig, logger: .kafkaTest)
+            clusterIDs.append(try await consumer.clusterID())
+        }
+
+        XCTAssertFalse(clusterIDs[0].isEmpty)
+        XCTAssertEqual(clusterIDs[0], clusterIDs[1])
+    }
+
     func testPartitionForKey() async throws {
         let (producer, events) = try KafkaProducer.makeProducerWithEvents(configuration: self.producerConfig, logger: .kafkaTest)
 
