@@ -37,7 +37,7 @@ public final class RDKafkaClient: Sendable {
     private let queue: OpaquePointer
 
     /// A logger.
-    private let logger: Logger
+    let logger: Logger
 
     private let rebalanceCallBackStorage: RebalanceCallbackStorage?
 
@@ -725,21 +725,6 @@ public final class RDKafkaClient: Sendable {
         let code = rd_kafka_error_code(error)
         if code != RD_KAFKA_RESP_ERR_NO_ERROR {
             throw KafkaError.rdKafkaError(wrapping: code)
-        }
-    }
-
-    /// Look up offsets by timestamp for the given partitions.
-    /// - Parameter topicPartitionList: Each entry's offset must hold the target timestamp in
-    ///   milliseconds on input; on return it holds the earliest offset whose timestamp is at or
-    ///   after that value, or the end offset if none is newer.
-    func offsetsForTimes(topicPartitionList: RDKafkaTopicPartitionList, timeout: Duration) async throws {
-        assert(timeout >= .zero, "Timeout must be positive")
-
-        let result = await performBlockingCall(queue: self.gcdQueue) {
-            topicPartitionList.withListPointer { rd_kafka_offsets_for_times(self.kafkaHandle, $0, Int32(max(timeout, .zero).inMilliseconds)) }
-        }
-        if result != RD_KAFKA_RESP_ERR_NO_ERROR {
-            throw KafkaError.rdKafkaError(wrapping: result)
         }
     }
 

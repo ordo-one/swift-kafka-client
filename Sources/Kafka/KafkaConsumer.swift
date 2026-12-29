@@ -491,14 +491,13 @@ public final class KafkaConsumer: Sendable, Service {
 
     /// Resolve per-partition start offsets for a timestamp.
     /// - Parameter list: Each entry's offset must hold the target timestamp in milliseconds.
+    /// - Parameter timeout: How long to wait in all. The brokers have half of it to answer, before the leaders are looked up
+    ///   again for a second try.
     /// - Returns: The same list with each offset resolved to the earliest record at or after the
     ///   timestamp for that partition (the end offset if none is newer).
+    /// - Throws: Also if only one of the partitions does not exist or has no leader.
     public func offsetsForTimes(_ list: KafkaTopicList, timeout: Duration = .seconds(5)) async throws -> KafkaTopicList {
-        let client = try self.client()
-        // KafkaTopicList wraps a reference-type list, so resolve into a copy to keep value semantics.
-        let resolved = list.list.withListPointer { RDKafkaTopicPartitionList(from: $0) }
-        try await client.offsetsForTimes(topicPartitionList: resolved, timeout: timeout)
-        return KafkaTopicList(from: resolved)
+        KafkaTopicList(from: try await client().offsetsForTimes(topicPartitionList: list.list, timeout: timeout))
     }
 
     /// Asks a broker for the IDs of `topics`. A topic gets a new ID when it is deleted and recreated.
