@@ -505,7 +505,7 @@ public final class KafkaConsumer: Sendable, Service {
     ///
     /// - Important: Requires brokers with topic IDs (Kafka 2.8 or later): the result is undefined for older ones.
     /// - Parameter topics: Topic names, without duplicates.
-    /// - Parameter timeout: How long to wait for a broker to answer, at most one hour; the wait cannot be cancelled.
+    /// - Parameter timeout: How long to wait for a broker to answer, at most the socket timeout; the wait cannot be cancelled.
     /// - Returns: The ID of every topic in `topics` in standard, unpadded base64, keyed by topic name.
     /// - Throws: A ``KafkaError`` if no broker answers in time, or any topic does not exist or has no ID.
     public func topicIDs(for topics: [String], timeout: Duration = .milliseconds(5000)) async throws -> [String: String] {

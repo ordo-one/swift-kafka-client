@@ -5,21 +5,11 @@ extension RDKafkaClient {
     func topicIDs(for topics: [String], timeout: Duration) async throws -> [String: String] {
         try await performBlockingCall(queue: self.gcdQueue) {
             try self.withKafkaHandlePointer { kafkaHandle in
-                // librdkafka rejects admin request timeouts above one hour.
-                let timeoutMs = Int32(min(max(timeout, .zero), .seconds(3600)).inMilliseconds)
-
-                let adminOptions = rd_kafka_AdminOptions_new(kafkaHandle, RD_KAFKA_ADMIN_OP_DESCRIBETOPICS)
-                defer { rd_kafka_AdminOptions_destroy(adminOptions) }
-
-                let errorChars = UnsafeMutablePointer<CChar>.allocate(capacity: RDKafkaClient.stringSize)
-                defer { errorChars.deallocate() }
-                let optionsError = rd_kafka_AdminOptions_set_request_timeout(adminOptions, timeoutMs, errorChars, RDKafkaClient.stringSize)
-                if optionsError != RD_KAFKA_RESP_ERR_NO_ERROR {
-                    throw KafkaError.rdKafkaError(wrapping: optionsError, errorMessage: String(cString: errorChars))
-                }
-
                 let names = topics.map { strdup($0) }
                 defer { names.forEach { free($0) } }
+                guard !names.contains(nil) else {
+                    throw KafkaError.rdKafkaError(errorMessage: "Failed to allocate the topic names")
+                }
                 var namePointers = names.map { UnsafePointer($0) }
                 let collection = rd_kafka_TopicCollection_of_topic_names(&namePointers, namePointers.count)
                 defer { rd_kafka_TopicCollection_destroy(collection) }
@@ -27,9 +17,9 @@ extension RDKafkaClient {
                 let resultQueue = rd_kafka_queue_new(kafkaHandle)
                 defer { rd_kafka_queue_destroy(resultQueue) }
 
-                rd_kafka_DescribeTopics(kafkaHandle, collection, adminOptions, resultQueue)
+                rd_kafka_DescribeTopics(kafkaHandle, collection, nil, resultQueue)
 
-                guard let resultEvent = rd_kafka_queue_poll(resultQueue, timeoutMs) else {
+                guard let resultEvent = rd_kafka_queue_poll(resultQueue, Int32(clamping: max(timeout, .zero).inMilliseconds)) else {
                     throw KafkaError.rdKafkaError(errorMessage: "rd_kafka_queue_poll() timed out")
                 }
                 defer { rd_kafka_event_destroy(resultEvent) }

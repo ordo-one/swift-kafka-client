@@ -1530,26 +1530,23 @@ final class KafkaTests: XCTestCase {
         try client._deleteTopic(topics[0], timeout: 10 * 1000)
         // Brokers may apply a deletion or creation to their metadata only after acknowledging it.
         let unknownTopic = KafkaError.RDKafkaCode(rawValue: RD_KAFKA_RESP_ERR_UNKNOWN_TOPIC_OR_PART.rawValue)
-        var deletedError: KafkaError.RDKafkaCode?
-        for _ in 0..<50 where deletedError != unknownTopic {
+        try await Self.waitUntil {
             do {
                 _ = try await consumer.topicIDs(for: topics)
+                return false
             } catch let error as KafkaError {
-                deletedError = error.rdKafkaCode
+                return error.rdKafkaCode == unknownTopic
             }
-            try await Task.sleep(for: .milliseconds(100))
         }
-        XCTAssertEqual(deletedError, unknownTopic)
 
         try client._createTopic(topicName: topics[0], partitions: 1, timeout: 10 * 1000)
-        var recreated: [String: String]?
-        for _ in 0..<50 where recreated == nil {
-            recreated = try? await consumer.topicIDs(for: topics)
-            try await Task.sleep(for: .milliseconds(100))
+        var recreated = [String: String]()
+        try await Self.waitUntil {
+            recreated = (try? await consumer.topicIDs(for: topics)) ?? [:]
+            return !recreated.isEmpty
         }
-        let recreatedIDs = try XCTUnwrap(recreated)
-        XCTAssertNotEqual(recreatedIDs[topics[0]], created[topics[0]])
-        XCTAssertEqual(recreatedIDs[topics[1]], created[topics[1]])
+        XCTAssertNotEqual(recreated[topics[0]], created[topics[0]])
+        XCTAssertEqual(recreated[topics[1]], created[topics[1]])
     }
 
     func testPartitionEof() async throws {
@@ -1992,6 +1989,14 @@ final class KafkaTests: XCTestCase {
         return try client._createUniqueTopic(partitions: partitions, timeout: 10 * 1000)
     }
     
+    private static func waitUntil(_ condition: () async throws -> Bool) async throws {
+        for _ in 0..<50 {
+            if try await condition() { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("Condition not met in time")
+    }
+
     private static func createTestMessages(
         topic: String,
         headers: [KafkaHeader] = [],
