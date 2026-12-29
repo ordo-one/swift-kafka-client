@@ -216,6 +216,26 @@ final class KafkaConsumerTests: XCTestCase {
         _ = await runTask.result
     }
 
+    func testClusterIDTimesOutWithoutBroker() async throws {
+        let config = KafkaConsumerConfiguration(
+            consumptionStrategy: .group(id: UUID().uuidString, topics: ["this-topic-does-not-exist"]),
+            // Nothing listens on port 1.
+            bootstrapBrokerAddresses: [.init(host: "127.0.0.1", port: 1)]
+        )
+        let consumer = try KafkaConsumer(configuration: config, logger: .kafkaTest)
+
+        let start = ContinuousClock.now
+        do {
+            let clusterID = try await consumer.clusterID(timeout: .milliseconds(100))
+            XCTFail("Cluster ID \(clusterID) was returned without a broker")
+        } catch let error as KafkaError {
+            XCTAssertEqual(error.code, .underlying)
+        }
+        let elapsed = ContinuousClock.now - start
+        XCTAssertGreaterThan(elapsed, .milliseconds(50))
+        XCTAssertLessThan(elapsed, .seconds(3))
+    }
+
     func testConsumerMessagesReadCancelledBeforeRun() async throws {
         let uniqueGroupID = UUID().uuidString
         let config = KafkaConsumerConfiguration(
