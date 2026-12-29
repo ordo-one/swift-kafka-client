@@ -128,7 +128,7 @@ public struct KafkaError: Error, CustomStringConvertible, @unchecked Sendable {
         return KafkaError(
             backing: .init(
                 code: .underlying, reason: errorMessage, file: file, line: line,
-                rdKafkaCode: RDKafkaCode(rawValue: error.rawValue)
+                rdKafkaCode: RDKafkaCode(rawValue: error.rawValue), isFatal: isFatal || error == RD_KAFKA_RESP_ERR__FATAL
             )
         )
     }
@@ -140,7 +140,7 @@ public struct KafkaError: Error, CustomStringConvertible, @unchecked Sendable {
         return KafkaError(
             backing: .init(
                 code: .underlying, reason: errorMessage, file: file, line: line,
-                rdKafkaCode: RDKafkaCode(rawValue: error.rawValue)
+                rdKafkaCode: RDKafkaCode(rawValue: error.rawValue), isFatal: isFatal || error == RD_KAFKA_RESP_ERR__FATAL
             )
         )
     }
@@ -150,7 +150,7 @@ public struct KafkaError: Error, CustomStringConvertible, @unchecked Sendable {
     ) -> KafkaError {
         return KafkaError(
             backing: .init(
-                code: .underlying, reason: errorMessage, file: file, line: line
+                code: .underlying, reason: errorMessage, file: file, line: line, isFatal: isFatal
             )
         )
     }
@@ -196,11 +196,11 @@ public struct KafkaError: Error, CustomStringConvertible, @unchecked Sendable {
     }
 
     static func messageConsumption(
-        reason: String, file: String = #fileID, line: UInt = #line
+        reason: String, isFatal: Bool = false, file: String = #fileID, line: UInt = #line
     ) -> KafkaError {
         return KafkaError(
             backing: .init(
-                code: .messageConsumptionFailed, reason: reason, file: file, line: line
+                code: .messageConsumptionFailed, reason: reason, file: file, line: line, isFatal: isFatal
             )
         )
     }

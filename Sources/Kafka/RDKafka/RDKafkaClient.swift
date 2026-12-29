@@ -888,9 +888,11 @@ public final class RDKafkaClient: Sendable {
     /// Make sure to run poll loop until ``RDKafkaClient/consumerIsClosed`` returns `true`.
     func consumerClose() throws {
         let result = rd_kafka_consumer_close_queue(self.kafkaHandle, self.queue)
-        let kafkaError = rd_kafka_error_code(result)
-        if kafkaError != RD_KAFKA_RESP_ERR_NO_ERROR {
-            throw KafkaError.rdKafkaError(wrapping: kafkaError)
+        if result != nil {
+            let code = rd_kafka_error_code(result)
+            let isFatal = rd_kafka_error_is_fatal(result) == 1
+            rd_kafka_error_destroy(result)
+            throw KafkaError.rdKafkaError(wrapping: code, isFatal: isFatal)
         }
     }
 
@@ -956,8 +958,9 @@ public final class RDKafkaClient: Sendable {
 
         if result != nil {
             let code = rd_kafka_error_code(result)
+            let isFatal = rd_kafka_error_is_fatal(result) == 1
             rd_kafka_error_destroy(result)
-            throw KafkaError.rdKafkaError(wrapping: code)
+            throw KafkaError.rdKafkaError(wrapping: code, isFatal: isFatal)
         }
     }
 
@@ -965,8 +968,9 @@ public final class RDKafkaClient: Sendable {
         let result = rd_kafka_begin_transaction(kafkaHandle)
         if result != nil {
             let code = rd_kafka_error_code(result)
+            let isFatal = rd_kafka_error_is_fatal(result) == 1
             rd_kafka_error_destroy(result)
-            throw KafkaError.rdKafkaError(wrapping: code)
+            throw KafkaError.rdKafkaError(wrapping: code, isFatal: isFatal)
         }
     }
 

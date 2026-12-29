@@ -170,7 +170,7 @@ public struct KafkaConsumerMessage {
                 let valueBufferPointer = UnsafeRawBufferPointer(start: valuePointer, count: rdKafkaMessage.len)
                 var errorStringBuffer = ByteBuffer(bytes: valueBufferPointer)
                 if let errorString = errorStringBuffer.readString(length: errorStringBuffer.readableBytes) {
-                    throw KafkaError.messageConsumption(reason: errorString)
+                    throw KafkaError.messageConsumption(reason: errorString, isFatal: rdKafkaMessage.err == RD_KAFKA_RESP_ERR__FATAL)
                 }
             }
             throw KafkaError.rdKafkaError(wrapping: rdKafkaMessage.err)
