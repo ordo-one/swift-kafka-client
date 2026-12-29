@@ -154,7 +154,7 @@ final class KafkaConsumerTests: XCTestCase {
         }
     }
 
-    /// librdkafka raises fatal errors only for static members.
+    /// Only a static member gets fatal errors.
     private static func staticMemberConfiguration() -> KafkaConsumerConfiguration {
         var config = KafkaConsumerConfiguration(
             consumptionStrategy: .group(id: UUID().uuidString, topics: ["this-topic-does-not-exist"]),
@@ -196,7 +196,7 @@ final class KafkaConsumerTests: XCTestCase {
         return nil
     }
 
-    /// The messages of a `KafkaConsumer` are the only place it reports a fatal error; its events never carry one.
+    /// A running `KafkaConsumer` reports a fatal error only to the reader of its messages.
     func testConsumerMessagesMarkFatalErrors() async throws {
         let consumer = try KafkaConsumer(configuration: Self.staticMemberConfiguration(), logger: .kafkaTest)
         let runTask = Task { try await consumer.run() }

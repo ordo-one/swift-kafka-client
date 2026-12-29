@@ -128,7 +128,7 @@ public struct KafkaError: Error, CustomStringConvertible, @unchecked Sendable {
         return KafkaError(
             backing: .init(
                 code: .underlying, reason: errorMessage, file: file, line: line,
-                rdKafkaCode: RDKafkaCode(rawValue: error.rawValue), isFatal: isFatal
+                rdKafkaCode: RDKafkaCode(rawValue: error.rawValue), isFatal: isFatal || error == RD_KAFKA_RESP_ERR__FATAL
             )
         )
     }
@@ -140,7 +140,7 @@ public struct KafkaError: Error, CustomStringConvertible, @unchecked Sendable {
         return KafkaError(
             backing: .init(
                 code: .underlying, reason: errorMessage, file: file, line: line,
-                rdKafkaCode: RDKafkaCode(rawValue: error.rawValue), isFatal: isFatal
+                rdKafkaCode: RDKafkaCode(rawValue: error.rawValue), isFatal: isFatal || error == RD_KAFKA_RESP_ERR__FATAL
             )
         )
     }
