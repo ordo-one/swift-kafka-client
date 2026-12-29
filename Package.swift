@@ -18,7 +18,9 @@ import PackageDescription
 let rdkafkaExclude = [
     "./librdkafka/src/CMakeLists.txt",
     "./librdkafka/src/Makefile",
+    "./librdkafka/src/README.lz4.md",
     "./librdkafka/src/generate_proto.sh",
+    "./librdkafka/src/opentelemetry/metrics.options",
     "./librdkafka/src/librdkafka_cgrp_synch.png",
     "./librdkafka/src/statistics_schema.json",
     "./librdkafka/src/rdkafka_sasl_win32.c",
@@ -71,7 +73,7 @@ let package = Package(
             cSettings: [
                 // dummy folder, because config.h is included as "../config.h" in librdkafka
                 .headerSearchPath("./custom/config/dummy"),
-                .headerSearchPath("./custom/include"),
+                .headerSearchPath("./custom/openssl_shim"),
                 .headerSearchPath("./librdkafka/src"),
                 .define("_GNU_SOURCE", to: "1"), // Fix build error for Swift 5.9 onwards
             ],

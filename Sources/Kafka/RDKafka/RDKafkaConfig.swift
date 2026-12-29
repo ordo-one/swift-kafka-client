@@ -23,6 +23,8 @@ struct RDKafkaConfig {
     /// - Throws: A ``KafkaError`` if setting a config value failed.
     static func createFrom(configDictionary: [String: String]) throws -> OpaquePointer {
         let configPointer: OpaquePointer = rd_kafka_conf_new()
+        // On by default in librdkafka, where it can hold up `rd_kafka_destroy` for a second.
+        try Self.set(configPointer: configPointer, key: "enable.metrics.push", value: "false")
         try configDictionary.forEach { key, value in
             try Self.set(configPointer: configPointer, key: key, value: value)
         }
