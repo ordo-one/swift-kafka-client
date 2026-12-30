@@ -660,8 +660,8 @@ public final class KafkaConsumer: Sendable, Service {
 
     /// This function is used to gracefully shut down a Kafka consumer client.
     ///
-    /// - Note: Invoking this function is not always needed as the ``KafkaConsumer``
-    /// will already shut down when consumption of the ``KafkaConsumerMessages`` has ended.
+    /// - Note: Also needed after consumption of the ``KafkaConsumerMessages`` has ended, which does not close the consumer.
+    /// Further calls have no effect.
     public func triggerGracefulShutdown() {
         let action = self.stateMachine.withLockedValue { $0.finish() }
         switch action {
@@ -727,7 +727,7 @@ extension KafkaConsumer {
             /// - Parameter client: Client used for handling the connection to the Kafka cluster.
             /// - Parameter eventSource: ``NIOAsyncSequenceProducer/Source`` used for yielding new events.
             case running(client: RDKafkaClient, eventSource: ProducerEvents.Source?)
-            /// The ``KafkaConsumer/triggerGracefulShutdown()`` has been invoked.
+            /// The ``KafkaConsumer/triggerGracefulShutdown()`` has been invoked or the messages have ended.
             /// We are now in the process of commiting our last state to the broker.
             ///
             /// - Parameter client: Client used for handling the connection to the Kafka cluster.
@@ -739,6 +739,9 @@ extension KafkaConsumer {
 
         /// The current state of the StateMachine.
         var state: State = .uninitialized
+
+        /// Kept apart from ``State/finishing(client:eventSource:)``, which the end of the messages enters without closing the consumer.
+        private var hasStartedClosing = false
 
         /// Whether the run loop has applied the configured subscription or assignment. Gates
         /// caller-driven assignments, which would otherwise race that one.
@@ -925,6 +928,8 @@ extension KafkaConsumer {
             case .running(let client, let eventSource),
                  .finishing(let client, let eventSource):
                 self.state = .finishing(client: client, eventSource: eventSource)
+                guard !self.hasStartedClosing else { return nil }
+                self.hasStartedClosing = true
                 return .triggerGracefulShutdown(client: client)
             case .finished:
                 return nil
