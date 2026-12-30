@@ -82,8 +82,9 @@ public enum KafkaRebalanceProtocol: Sendable, Hashable {
     case eager
     case none
 
-    static func convert(from proto: String) -> KafkaRebalanceProtocol{
-        switch proto {
+    /// - Parameter proto: `nil` for a consumer whose group has ended.
+    static func convert(from proto: UnsafePointer<CChar>?) -> KafkaRebalanceProtocol {
+        switch proto.map({ String(cString: $0) }) {
         case "COOPERATIVE": return .cooperative
         case "EAGER": return .eager
         default: return .none
