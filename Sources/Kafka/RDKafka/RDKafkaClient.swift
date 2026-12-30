@@ -97,8 +97,7 @@ public final class RDKafkaClient: Sendable {
                 let rebalanceCb = Unmanaged.passUnretained(rebalanceCallBackStorage)
                 rd_kafka_conf_set_opaque(rdConfig, rebalanceCb.toOpaque())
                 rd_kafka_conf_set_rebalance_cb(rdConfig) { handle, code, partitions, rebalanceOpaqueCb in
-                    let protoStringDef = String(cString: rd_kafka_rebalance_protocol(handle))
-                    let rebalanceProtocol = KafkaRebalanceProtocol.convert(from: protoStringDef)
+                    let rebalanceProtocol = KafkaRebalanceProtocol.convert(from: rd_kafka_rebalance_protocol(handle))
                     guard let partitions else {
                         fatalError("No partitions in callback")
                     }
@@ -535,8 +534,7 @@ public final class RDKafkaClient: Sendable {
 
         let code = rd_kafka_event_error(event)
 
-        let protoStringDef = String(cString: rd_kafka_rebalance_protocol(kafkaHandle))
-        let rebalanceProtocol = KafkaRebalanceProtocol.convert(from: protoStringDef)
+        let rebalanceProtocol = KafkaRebalanceProtocol.convert(from: rd_kafka_rebalance_protocol(kafkaHandle))
         let list = KafkaTopicList(from: .init(from: partitions))
         switch code {
         case RD_KAFKA_RESP_ERR__ASSIGN_PARTITIONS:
@@ -967,7 +965,9 @@ public final class RDKafkaClient: Sendable {
     ) async throws {
         try await offsets.withListPointer { topicPartitionList in
 
-            let consumerMetadata = rd_kafka_consumer_group_metadata(consumer)
+            guard let consumerMetadata = rd_kafka_consumer_group_metadata(consumer) else {
+                throw KafkaError.connectionClosed(reason: "The consumer of the offsets has closed")
+            }
             defer { rd_kafka_consumer_group_metadata_destroy(consumerMetadata) }
 
             // TODO: actually it should be withing some timeout (like transaction timeout or session timeout)
