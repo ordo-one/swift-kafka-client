@@ -251,8 +251,10 @@ public final class KafkaConsumerStream: @unchecked Sendable {
         // Set before anything can fail so that a second call is a no-op either way.
         isClosed = true
 
-        // Events that were polled but never handed out by `nextEvent()`.
-        discardPendingEvents()
+        // A rebalance that `nextEvent()` never handed out still needs its answer, and `librdkafka` 2.3
+        // no longer accepts one to an empty assignment once the close has begun.
+        events.removeSubrange(..<idx)
+        await answerUndeliveredEvents()
 
         try client.consumerClose()
 
@@ -276,35 +278,33 @@ public final class KafkaConsumerStream: @unchecked Sendable {
             await performBlockingCall(queue: executor.queue) {
                 _ = self.client.eventPoll(events: &self.events, blockingFor: blockFor)
             }
-            await handleEventsWhileClosing()
+            await answerUndeliveredEvents()
         }
     }
 
-    /// Serve the events that arrive while the consumer is closing.
+    /// Serve the events that the caller has not received.
     ///
-    /// Everything is discarded — the caller's event loop is over by now — except the final
-    /// revoke, which has to be answered for the close to make progress.
-    private func handleEventsWhileClosing() async {
+    /// Everything is discarded — the caller's event loop is over by now — except a rebalance,
+    /// which has to be answered for the close to make progress.
+    private func answerUndeliveredEvents() async {
         for event in events {
             switch event {
             case .fetch:
-                // Records that were already in flight when the close began; releasing the
-                // batch below frees them.
+                // Releasing the batch below frees the records.
                 break
 
             case let .rebalance(action):
-                // The stream enables `.rebalance` events, which turns off librdkafka's automatic
-                // partition assignment — so the revoke that closing triggers has to be answered
-                // here, otherwise the consumer never reaches the closed state.
                 do {
                     switch action {
+                    case let .assign(rebalanceProtocol, topics) where rebalanceProtocol == .cooperative:
+                        try await client.incrementalAssign(topicPartitionList: topics.list)
                     case let .revoke(rebalanceProtocol, topics) where rebalanceProtocol == .cooperative:
                         try await client.incrementalUnassign(topicPartitionList: topics.list)
                     case .revoke, .assign, .error:
                         try await client.assign(topicPartitionList: nil)
                     }
                 } catch {
-                    logger.debug("Unassigning partitions while closing failed: \(error)")
+                    logger.debug("Answering a rebalance while closing failed: \(error)")
                 }
 
             case let .error(error):
@@ -314,15 +314,6 @@ public final class KafkaConsumerStream: @unchecked Sendable {
                 break
             }
         }
-        events.removeAll(keepingCapacity: true)
-        idx = 0
-    }
-
-    /// Release the events that ``nextEvent()`` polled but has not delivered yet.
-    ///
-    /// `eventPoll` hands `.fetch` events over to ``KafkaFetch``, which destroys them in its
-    /// `deinit`, so dropping the buffered events releases the ones never delivered.
-    private func discardPendingEvents() {
         events.removeAll(keepingCapacity: true)
         idx = 0
     }
