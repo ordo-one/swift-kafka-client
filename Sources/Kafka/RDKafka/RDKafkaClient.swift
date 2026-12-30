@@ -430,9 +430,6 @@ public final class RDKafkaClient: Sendable {
                 shouldSleep = false
             case .log:
                 self.handleLogEvent(event)
-            case .offsetCommit:
-                self.handleOffsetCommitEvent(event)
-                shouldSleep = false
             case .rebalance:
                 self.logger.debug("rebalance received (RDClient)")
                 events.append(self.handleRebalance(event))
@@ -603,34 +600,6 @@ public final class RDKafkaClient: Sendable {
         }
     }
 
-    /// Handle event of type `RDKafkaEvent.offsetCommit`.
-    ///
-    /// - Parameter event: Pointer to underlying `rd_kafka_event_t`.
-    private func handleOffsetCommitEvent(_ event: OpaquePointer?) {
-        guard let opaquePointer = rd_kafka_event_opaque(event) else {
-            fatalError("Could not resolve reference to catpured Swift callback instance")
-        }
-
-        /*
-         let opaquePointer = rd_kafka_event_opaque(event)
-         guard let opaquePointer else {
-             let count = rd_kafka_event_message_count(event)
-             let str = String(cString: rd_kafka_event_name(event))
-             fatalError("Could not resolve reference to catpured Swift callback instance for count \(count) in event \(str)")
-         }
-         */
-        let opaque = Unmanaged<CapturedCommitCallback>.fromOpaque(opaquePointer).takeUnretainedValue()
-        let actualCallback = opaque.closure
-
-        let error = rd_kafka_event_error(event)
-        guard error == RD_KAFKA_RESP_ERR_NO_ERROR else {
-            let kafkaError = KafkaError.rdKafkaError(wrapping: error)
-            actualCallback(.failure(kafkaError))
-            return
-        }
-        actualCallback(.success(()))
-    }
-
     /// Request a new message from the Kafka cluster.
     ///
     /// - Important: This method should only be invoked from ``KafkaConsumer``.
@@ -761,17 +730,6 @@ public final class RDKafkaClient: Sendable {
         }
     }
 
-    /// Wraps a Swift closure inside of a class to be able to pass it to `librdkafka` as an `OpaquePointer`.
-    /// This is specifically used to pass a Swift closure as a commit callback for the ``KafkaConsumer``.
-    final class CapturedCommitCallback {
-        typealias Closure = (Result<Void, KafkaError>) -> Void
-        let closure: Closure
-
-        init(_ closure: @escaping Closure) {
-            self.closure = closure
-        }
-    }
-
     /// Non-blocking "fire-and-forget" commit of a `message`'s offset to Kafka.
     /// Schedules a commit and returns immediately.
     /// Any errors encountered after scheduling the commit will be discarded.
@@ -807,40 +765,22 @@ public final class RDKafkaClient: Sendable {
     /// - Parameter message: Last received message that shall be marked as read.
     /// - Throws: A ``KafkaError`` if the commit failed.
     func commit(_ message: KafkaConsumerMessage) async throws {
-        // Declare captured closure outside of withCheckedContinuation.
-        // We do that because do an unretained pass of the captured closure to
-        // librdkafka which means we have to keep a reference to the closure
-        // ourselves to make sure it does not get deallocated before
-        // commit returns.
-        var capturedClosure: CapturedCommitCallback!
-        try await withCheckedThrowingContinuation { continuation in
-            capturedClosure = CapturedCommitCallback { result in
-                continuation.resume(with: result)
-            }
+        // The offset committed is always the offset of the next requested message.
+        // Thus, we increase the offset of the current message by one before committing it.
+        // See: https://github.com/edenhill/librdkafka/issues/2745#issuecomment-598067945
+        let changesList = RDKafkaTopicPartitionList()
+        changesList.setOffset(
+            topic: message.topic,
+            partition: message.partition,
+            offset: message.eof ? message.offset : .init(rawValue: message.offset.rawValue + 1)
+        )
 
-            // The offset committed is always the offset of the next requested message.
-            // Thus, we increase the offset of the current message by one before committing it.
-            // See: https://github.com/edenhill/librdkafka/issues/2745#issuecomment-598067945
-            let changesList = RDKafkaTopicPartitionList()
-            changesList.setOffset(
-                topic: message.topic,
-                partition: message.partition,
-                offset: message.eof ? message.offset : .init(rawValue: message.offset.rawValue + 1)
-            )
-
-            // Unretained pass because the reference that librdkafka holds to capturedClosure
-            // should not be counted in ARC as this can lead to memory leaks.
-            let opaquePointer: UnsafeMutableRawPointer? = Unmanaged.passUnretained(capturedClosure).toOpaque()
-
-            changesList.withListPointer { listPointer in
-                rd_kafka_commit_queue(
-                    self.kafkaHandle,
-                    listPointer,
-                    self.queue,
-                    nil,
-                    opaquePointer
-                )
-            }
+        // Waits on a queue of its own, as nobody reads the client's once the consumer stops.
+        let error = await performBlockingCall(queue: self.gcdQueue) {
+            changesList.withListPointer { rd_kafka_commit(self.kafkaHandle, $0, 0) }
+        }
+        if error != RD_KAFKA_RESP_ERR_NO_ERROR {
+            throw KafkaError.rdKafkaError(wrapping: error)
         }
     }
 

@@ -23,6 +23,5 @@ internal enum RDKafkaEvent: Int32 {
     case log = 0x4
     case error = 0x8
     case rebalance = 0x10
-    case offsetCommit = 0x20
     case statistics = 0x40
 }

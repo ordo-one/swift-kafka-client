@@ -84,11 +84,6 @@ public final class KafkaConsumerStream: @unchecked Sendable {
         // helpers below).
         var subscribedEvents: [RDKafkaEvent] = [.log, .rebalance]
 
-        // Only listen to offset commit events when autoCommit is false
-        if configuration.isAutoCommitEnabled == false {
-            subscribedEvents.append(.offsetCommit)
-        }
-
         if configuration.metrics.enabled || configuration.healthStatusInterval != nil {
             subscribedEvents.append(.statistics)
         }
