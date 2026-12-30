@@ -258,10 +258,6 @@ public final class KafkaConsumer: Sendable, Service {
     ) throws {
         var subscribedEvents: [RDKafkaEvent] = [.log]
 
-        // Only listen to offset commit events when autoCommit is false
-        if configuration.isAutoCommitEnabled == false {
-            subscribedEvents.append(.offsetCommit)
-        }
         if configuration.metrics.enabled {
             subscribedEvents.append(.statistics)
         }
@@ -301,10 +297,6 @@ public final class KafkaConsumer: Sendable, Service {
         logger: Logger
     ) throws -> (KafkaConsumer, KafkaConsumerEvents) {
         var subscribedEvents: [RDKafkaEvent] = [.log]
-        // Only listen to offset commit events when autoCommit is false
-        if configuration.isAutoCommitEnabled == false {
-            subscribedEvents.append(.offsetCommit)
-        }
         if configuration.metrics.enabled || configuration.healthStatusInterval != nil {
             subscribedEvents.append(.statistics)
         }
